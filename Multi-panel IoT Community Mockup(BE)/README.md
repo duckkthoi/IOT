@@ -20,7 +20,7 @@ Swagger UI: http://localhost:3000/swagger-ui.html (bấm **Authorize**, dán `to
 
 Khi khởi động, backend tự:
 1. tạo các bảng còn thiếu (`src/main/resources/db/schema.sql`) và bổ sung cột mở rộng (xem bên dưới);
-2. thêm 3 cảm biến `TEMP-01`, `LIGHT-01`, `HUM-01` và 3 LED `LED-01..03` (`db/data.sql`);
+2. thêm 3 cảm biến `TEMP-01`, `LIGHT-01`, `HUM-01` và 4 LED `LED-01..04` (`db/data.sql`);
 3. tạo tài khoản admin mặc định nếu chưa có: **admin / admin123** (đổi qua `PUT /api/users/me/password`).
 
 ### Cấu hình
@@ -76,7 +76,7 @@ Endpoint (trừ nhóm auth công khai) cần header `Authorization: Bearer <toke
 | `GET /api/sensors/live?points=16` | biểu đồ LIVE trên Trang chủ |
 | `GET /api/sensors/readings` (+ `/export`) | bảng từng lần đo như trang "Dữ liệu cảm biến" của FE: `type`, `search_by=auto\|id\|value\|time`, `sort=newest\|oldest\|value_desc\|value_asc\|id_asc\|id_desc\|type_asc\|type_desc` |
 | `GET /api/sensors`, `PUT /api/sensors/{id}` (admin) | danh mục + chỉnh ngưỡng `min_threshold`/`max_threshold` |
-| `PUT /api/devices/control-all` | bật/tắt cả 3 LED |
+| `PUT /api/devices/control-all` | bật/tắt tất cả LED |
 | `GET /api/devices/actions/{action_id}` | xem lệnh đã được xác nhận chưa |
 | `GET /api/devices/actions?action&status&source&device&time_range&sort` | bộ lọc thêm cho trang Lịch sử hoạt động |
 | `GET/POST/PUT/DELETE /api/schedules`, `POST /api/schedules/{id}/run` | Bộ lập lịch (cron), ghi `source = 'schedule'` |
@@ -93,8 +93,10 @@ Endpoint (trừ nhóm auth công khai) cần header `Authorization: Bearer <toke
 | `device_response` | NodeMCU → Backend | `{ "action_id", "device_code", "status": "success\|error", "current_state", "brightness", "mode", "message"?, "timestamp" }` |
 
 - Backend kiểm tra lệnh giống firmware trước khi gửi (brightness 0..100, BLINK cần 1..100 và `interval_ms` 100..60000).
-- Phản hồi `device_code = "ALL"` được hiểu là cập nhật cả 3 LED.
-- `LIGHT-01` là giá trị ADC thô (0..1023) nên đơn vị trong DB là `ADC`, không phải lux.
+- Phản hồi `device_code = "ALL"` được hiểu là cập nhật tất cả LED.
+- `LIGHT-01`: firmware gửi ADC thô (0..1023, **càng tối càng cao**). Backend đổi sang **lux ước lượng** trước khi lưu:
+  `1000 × ((1023 − ADC) / 1023)²` (0 lux = tối, ~500 lux = phòng làm việc, 1000 lux = sáng nhất; chưa hiệu chuẩn bằng máy đo).
+  DB cũ còn lưu ADC hoặc % sẽ được tự đổi sang lux một lần khi khởi động.
 
 ## Thay đổi so với thiết kế CSDL (5 bảng SRS giữ nguyên, chỉ bổ sung)
 

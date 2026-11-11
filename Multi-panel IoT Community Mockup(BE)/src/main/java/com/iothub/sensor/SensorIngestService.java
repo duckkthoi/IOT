@@ -76,7 +76,12 @@ public class SensorIngestService {
                 log.warn("[sensor_data] Gia tri {} cua {} ngoai mien DECIMAL(10,2) - bo qua", r.value(), r.sensorCode());
                 continue;
             }
-            BigDecimal value = r.value().setScale(2, RoundingMode.HALF_UP);
+            BigDecimal raw = r.value();
+            // LDR: firmware gui ADC tho (cang toi cang cao) -> doi sang lux uoc luong (cang sang cang cao)
+            if (sensor.getSensorType() == SensorType.light && LightLevel.RAW_UNIT.equalsIgnoreCase(r.unit())) {
+                raw = LightLevel.fromAdc(raw);
+            }
+            BigDecimal value = raw.setScale(2, RoundingMode.HALF_UP);
             String status = sensor.evaluate(value);
             rows.add(new Object[]{sensor.getSensorId(), value, status, Timestamp.from(recordedAt)});
 

@@ -38,6 +38,7 @@ public class ScheduleService implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(ScheduleService.class);
 
+    @io.swagger.v3.oas.annotations.media.Schema(description = "Lịch trình cron (device_id = null: tất cả LED)", example = "{\"device_id\":1,\"action\":\"ON\",\"brightness\":80,\"cron_expression\":\"0 0 18 * * *\",\"description\":\"Bật đèn lúc 18h\",\"enabled\":true}")
     public record ScheduleRequest(Integer deviceId, String action, Integer brightness, Integer intervalMs,
                                   String cronExpression, String description, Boolean enabled) {}
 

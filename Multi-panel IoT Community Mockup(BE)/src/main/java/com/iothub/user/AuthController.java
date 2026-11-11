@@ -1,5 +1,13 @@
 package com.iothub.user;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import com.iothub.config.OpenApiConfig;
+
 import com.iothub.common.ApiException;
 import com.iothub.config.AppProperties;
 import com.iothub.security.AuthUser;
@@ -33,6 +41,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 /** Nhom API Xac thuc - SRS B.2 (UC0). */
+@Tag(name = OpenApiConfig.TAG_AUTH)
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
@@ -50,6 +59,8 @@ public class AuthController {
     }
 
     /** B.2.1 */
+    @Operation(summary = "Đăng ký tài khoản", description = "SRS B.2.1. Tài khoản mới có role = user, status = active.")
+    @SecurityRequirements
     @PostMapping("/register")
     public ResponseEntity<RegisterResponse> register(@Valid @RequestBody RegisterRequest req) {
         User u = auth.register(req);
@@ -58,18 +69,28 @@ public class AuthController {
     }
 
     /** B.2.2 */
+    @Operation(summary = "Đăng nhập", description = "SRS B.2.2. identifier là email hoặc tên đăng nhập; remember_me = true trả thêm refresh_token (30 ngày). Access token có hạn 24 giờ.")
+    @SecurityRequirements
+    @ApiResponse(responseCode = "200", description = "Đăng nhập thành công", content = @Content(mediaType = "application/json",
+            examples = @ExampleObject(value = "{\"success\":true,\"token\":\"eyJhbGciOiJIUzI1NiJ9...\",\"token_type\":\"Bearer\",\"expires_in\":86400,\"refresh_token\":\"530e6714...\",\"user\":{\"user_id\":1,\"username\":\"admin\",\"full_name\":\"Phạm Minh Đức\",\"email\":\"admin@iot-community.vn\",\"student_code\":\"B23DCCN185\",\"role\":\"admin\",\"status\":\"active\"}}")))
+    @ApiResponse(responseCode = "401", description = "Sai thông tin", content = @Content(mediaType = "application/json",
+            examples = @ExampleObject(value = "{\"success\":false,\"message\":\"Sai tài khoản hoặc mật khẩu\"}")))
     @PostMapping("/login")
     public LoginResponse login(@Valid @RequestBody LoginRequest req) {
         return auth.login(req);
     }
 
     /** Mo rong: doi refresh_token (remember_me) lay access token moi. */
+    @Operation(summary = "Làm mới access token", description = "Đổi refresh_token lấy JWT mới; refresh_token cũ bị thu hồi (xoay vòng).")
+    @SecurityRequirements
     @PostMapping("/refresh")
     public LoginResponse refresh(@Valid @RequestBody RefreshRequest req) {
         return auth.refresh(req.refreshToken());
     }
 
     /** Mo rong: thu hoi refresh_token khi dang xuat. */
+    @Operation(summary = "Đăng xuất", description = "Thu hồi refresh_token (nếu gửi kèm).")
+    @SecurityRequirements
     @PostMapping("/logout")
     public MessageResponse logout(@RequestBody(required = false) Map<String, String> body) {
         auth.logout(body == null ? null : body.get("refresh_token"));
@@ -77,6 +98,8 @@ public class AuthController {
     }
 
     /** B.2.3 - luon tra cung mot thong bao. */
+    @Operation(summary = "Quên mật khẩu", description = "SRS B.2.3. Luôn trả cùng một thông báo; liên kết đặt lại mật khẩu hết hạn sau 15 phút.")
+    @SecurityRequirements
     @PostMapping("/forgot-password")
     public MessageResponse forgotPassword(@Valid @RequestBody ForgotPasswordRequest req) {
         auth.forgotPassword(req.email());
@@ -84,6 +107,8 @@ public class AuthController {
     }
 
     /** Mo rong: hoan tat dat lai mat khau bang token trong email. */
+    @Operation(summary = "Đặt lại mật khẩu", description = "Dùng token trong email để đặt mật khẩu mới.")
+    @SecurityRequirements
     @PostMapping("/reset-password")
     public MessageResponse resetPassword(@Valid @RequestBody ResetPasswordRequest req) {
         auth.resetPassword(req);
@@ -91,12 +116,15 @@ public class AuthController {
     }
 
     /** Thong tin nguoi dung dang dang nhap. */
+    @Operation(summary = "Thông tin người đang đăng nhập")
     @GetMapping("/me")
     public Map<String, Object> me(@CurrentUser AuthUser user) {
         return Map.of("success", true, "user", UserView.of(auth.requireUser(user.userId())));
     }
 
     /** B.2.4 - chuyen huong sang trang dang nhap cua Google / GitHub. */
+    @Operation(summary = "Đăng nhập Google / GitHub", description = "SRS B.2.4. Mở trực tiếp trên trình duyệt (chuyển hướng 302 sang nhà cung cấp), cần cấu hình GOOGLE_CLIENT_ID / GITHUB_CLIENT_ID.")
+    @SecurityRequirements
     @GetMapping("/oauth/{provider}")
     public ResponseEntity<Void> oauthRedirect(@PathVariable String provider) {
         return redirect(oauth.authorizationUrl(provider));
@@ -106,6 +134,7 @@ public class AuthController {
      * Callback tu nha cung cap. Tao/lien ket tai khoan, phat hanh token roi chuyen ve Frontend:
      * {frontend-url}/oauth/callback#token=...&refresh_token=...  (hoac #error=...).
      */
+    @Operation(hidden = true)
     @GetMapping("/oauth/{provider}/callback")
     public ResponseEntity<Void> oauthCallback(@PathVariable String provider,
                                               @RequestParam(required = false) String code,

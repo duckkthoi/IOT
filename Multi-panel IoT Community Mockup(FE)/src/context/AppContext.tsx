@@ -1,49 +1,51 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react'
-import { ChartSeriesPoint, DeviceName, recordDeviceAction } from '../services/mockApi'
+import { createContext, useContext, useState, useEffect, useRef, useCallback, ReactNode } from 'react'
+import {
+  ApiError,
+  ChartSeriesPoint,
+  Device,
+  User,
+  controlDevice,
+  fetchDashboardStats,
+  fetchDevices,
+  fetchLiveSeries,
+  fetchMe,
+  getStoredUser,
+  login as apiLogin,
+  logout as apiLogout,
+  openStream,
+  setUnauthorizedHandler,
+} from '../services/api'
+import { WindPoint, fetchWindLive, subscribeWind } from '../services/mockWindApi'
 
 export type RangeOption = 'today' | 'week' | 'month'
 export type SensorTypeOption = 'all' | 'temperature' | 'light' | 'humidity'
 
-const LIVE_STEP_MS = 2000
 const LIVE_POINTS = 16
+// Firmware gửi mỗi 2 giây (16 điểm ≈ 32 giây gần nhất); quá 30 giây không có dữ liệu coi như mất tín hiệu (giống backend)
+const OFFLINE_AFTER_MS = 30_000
 
-const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
-
-function formatClock(d: Date) {
-  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':')
-}
-
-function createInitialLivePoints(): ChartSeriesPoint[] {
-  const now = Date.now()
-  return Array.from({ length: LIVE_POINTS }, (_, k) => {
-    const i = LIVE_POINTS - 1 - k
-    // Sóng dao động nhẹ quanh giá trị nền
-    return {
-      time: formatClock(new Date(now - i * LIVE_STEP_MS)),
-      temperature: Number((29.2 + Math.sin(i * 0.45) * 1.5 + (Math.random() - 0.5) * 0.4).toFixed(1)),
-      light: Math.round(850 + Math.sin(i * 0.4) * 45 + (Math.random() - 0.5) * 20),
-      humidity: Math.round(63 - Math.sin(i * 0.45) * 3 + (Math.random() - 0.5) * 1.5),
-    }
-  })
-}
-
-// Bước ngẫu nhiên tiếp theo của luồng dữ liệu live, kẹp trong khoảng hợp lý
-function nextLivePoint(prev: ChartSeriesPoint): ChartSeriesPoint {
-  return {
-    time: formatClock(new Date()),
-    temperature: clamp(Number((prev.temperature + (Math.random() - 0.49) * 0.45).toFixed(1)), 26.5, 33.5),
-    light: clamp(prev.light + Math.round((Math.random() - 0.49) * 32), 740, 970),
-    humidity: clamp(prev.humidity + Math.round((Math.random() - 0.5) * 1.8), 56, 74),
-  }
+export interface Notice {
+  type: 'error' | 'success'
+  text: string
 }
 
 interface AppContextType {
   theme: 'light' | 'dark'
   toggleTheme: () => void
 
-  // Trạng thái LED (true = BẬT)
-  leds: Record<DeviceName, boolean>
-  toggleLed: (name: DeviceName) => void
+  // Phiên đăng nhập
+  user: User | null
+  loginUser: (identifier: string, password: string, rememberMe: boolean) => Promise<void>
+  logoutUser: () => Promise<void>
+
+  // LED từ backend; pendingDevices = đang chờ thiết bị xác nhận lệnh
+  devices: Device[]
+  pendingDevices: Record<number, boolean>
+  toggleLed: (deviceId: number) => void
+
+  // Thông báo nổi (lỗi điều khiển, mất kết nối...)
+  notice: Notice | null
+  dismissNotice: () => void
 
   // Bộ lọc Dashboard
   range: RangeOption
@@ -55,6 +57,16 @@ interface AppContextType {
   isLive: boolean
   setIsLive: (v: boolean | ((prev: boolean) => boolean)) => void
   liveSeries: ChartSeriesPoint[]
+  // Cảm biến gió WIND-01 lấy từ mock API (services/mockWindApi.ts)
+  windSeries: WindPoint[]
+
+  // Trạng thái kết nối: trình duyệt <-> backend (SSE), backend <-> broker, thiết bị còn gửi dữ liệu
+  streamConnected: boolean
+  mqttConnected: boolean | null
+  deviceOnline: boolean
+
+  // Tăng mỗi khi có lệnh mới / đổi trạng thái xác nhận -> trang Lịch sử tải lại
+  actionsVersion: number
 
   // Bộ lọc trang Lịch sử (giữ lại khi chuyển trang)
   historySearch: string
@@ -71,6 +83,8 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | null>(null)
 
+const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Đã có lỗi xảy ra')
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<'light' | 'dark'>('light')
   const toggleTheme = () => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))
@@ -80,31 +94,157 @@ export function AppProvider({ children }: { children: ReactNode }) {
     document.documentElement.setAttribute('data-theme', theme)
   }, [theme])
 
-  const [leds, setLeds] = useState<Record<DeviceName, boolean>>({
-    'LED 1': true,
-    'LED 2': false,
-    'LED 3': true,
-  })
-  const toggleLed = (name: DeviceName) => {
-    const next = !leds[name]
-    setLeds((prev) => ({ ...prev, [name]: next }))
-    recordDeviceAction(name, next ? 'BẬT' : 'TẮT')
+  /* ── thông báo ── */
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const showNotice = useCallback((n: Notice) => {
+    setNotice(n)
+    if (noticeTimer.current) clearTimeout(noticeTimer.current)
+    noticeTimer.current = setTimeout(() => setNotice(null), 6000)
+  }, [])
+  const dismissNotice = () => setNotice(null)
+
+  /* ── phiên đăng nhập ── */
+  const [user, setUser] = useState<User | null>(getStoredUser)
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setUser(null)
+      showNotice({ type: 'error', text: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.' })
+    })
+    return () => setUnauthorizedHandler(null)
+  }, [showNotice])
+
+  async function loginUser(identifier: string, password: string, rememberMe: boolean) {
+    setUser(await apiLogin(identifier, password, rememberMe))
+  }
+
+  async function logoutUser() {
+    await apiLogout()
+    setUser(null)
+  }
+
+  /* ── thiết bị + dữ liệu realtime ── */
+  const [devices, setDevices] = useState<Device[]>([])
+  const [pendingDevices, setPendingDevices] = useState<Record<number, boolean>>({})
+  const [liveSeries, setLiveSeries] = useState<ChartSeriesPoint[]>([])
+  const [windSeries, setWindSeries] = useState<WindPoint[]>([])
+  const [isLive, setIsLive] = useState(true)
+  const isLiveRef = useRef(isLive)
+  const [streamConnected, setStreamConnected] = useState(false)
+  const [mqttConnected, setMqttConnected] = useState<boolean | null>(null)
+  const [lastDataAt, setLastDataAt] = useState<number | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+  const [actionsVersion, setActionsVersion] = useState(0)
+
+  const userId = user?.user_id ?? null
+
+  // Đồng hồ để tính "mất tín hiệu" khi thiết bị ngừng gửi
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 5000)
+    return () => clearInterval(t)
+  }, [])
+
+  const loadLiveSeries = useCallback(() => {
+    fetchLiveSeries(LIVE_POINTS)
+      .then(setLiveSeries)
+      .catch(() => {
+        /* lỗi kết nối đã được báo qua trạng thái SSE */
+      })
+  }, [])
+
+  // Đăng nhập xong: tải dữ liệu ban đầu và mở kênh SSE; đăng xuất thì dọn sạch
+  useEffect(() => {
+    if (userId === null) {
+      setDevices([])
+      setLiveSeries([])
+      setWindSeries([])
+      setStreamConnected(false)
+      setMqttConnected(null)
+      setLastDataAt(null)
+      return
+    }
+    let cancelled = false
+    fetchMe()
+      .then((u) => !cancelled && setUser(u))
+      .catch(() => {})
+    fetchDevices()
+      .then((d) => !cancelled && setDevices(d))
+      .catch((e) => !cancelled && showNotice({ type: 'error', text: errorText(e) }))
+    fetchDashboardStats()
+      .then((s) => {
+        if (cancelled) return
+        setMqttConnected(s.mqtt_connected)
+        if (s.last_data_at) setLastDataAt(Date.parse(s.last_data_at))
+      })
+      .catch(() => {})
+
+    const close = openStream({
+      onConnectionChange: setStreamConnected,
+      onSensorData: (e) => {
+        setLastDataAt(Date.parse(e.recorded_at) || Date.now())
+        if (!isLiveRef.current) return
+        setLiveSeries((prev) => {
+          if (prev.length && prev[prev.length - 1].time === e.point.time) return prev
+          return [...prev, e.point].slice(-LIVE_POINTS)
+        })
+      },
+      onDeviceState: (d) => setDevices((prev) => prev.map((x) => (x.device_id === d.device_id ? d : x))),
+      onDeviceAction: () => setActionsVersion((v) => v + 1),
+      onMqttStatus: (s) => setMqttConnected(s.connected),
+    })
+    const unsubscribeWind = subscribeWind((p) => {
+      if (!isLiveRef.current) return
+      setWindSeries((prev) => [...prev, p].slice(-LIVE_POINTS))
+    })
+    return () => {
+      cancelled = true
+      close()
+      unsubscribeWind()
+    }
+  }, [userId, showNotice])
+
+  // Tạm dừng thì đóng băng biểu đồ; bật lại thì tải N điểm mới nhất
+  useEffect(() => {
+    isLiveRef.current = isLive
+    if (isLive && userId !== null) {
+      loadLiveSeries()
+      fetchWindLive(LIVE_POINTS).then(setWindSeries).catch(() => {})
+    }
+  }, [isLive, userId, loadLiveSeries])
+
+  function toggleLed(deviceId: number) {
+    const device = devices.find((d) => d.device_id === deviceId)
+    if (!device || pendingDevices[deviceId]) return
+    const next = device.current_state === 'ON' ? 'OFF' : 'ON'
+    setPendingDevices((p) => ({ ...p, [deviceId]: true }))
+    controlDevice(deviceId, next)
+      .then((res) => {
+        setDevices((prev) =>
+          prev.map((d) =>
+            d.device_id === deviceId
+              ? {
+                  ...d,
+                  current_state: res.current_state ?? next,
+                  brightness: res.current_brightness ?? d.brightness,
+                  mode: res.mode ?? d.mode,
+                }
+              : d
+          )
+        )
+      })
+      .catch((e) => {
+        const text =
+          e instanceof ApiError && e.status === 408
+            ? `${device.device_name}: thiết bị không phản hồi trong 5 giây. Kiểm tra ESP8266 và broker MQTT rồi thử lại.`
+            : `${device.device_name}: ${errorText(e)}`
+        showNotice({ type: 'error', text })
+      })
+      .finally(() => setPendingDevices((p) => ({ ...p, [deviceId]: false })))
   }
 
   const [range, setRange] = useState<RangeOption>('today')
   const [sensorType, setSensorType] = useState<SensorTypeOption>('all')
-
-  const [isLive, setIsLive] = useState(true)
-  const [liveSeries, setLiveSeries] = useState<ChartSeriesPoint[]>(createInitialLivePoints)
-
-  // Sinh điểm mới mỗi 2 giây khi đang LIVE
-  useEffect(() => {
-    if (!isLive) return
-    const interval = setInterval(() => {
-      setLiveSeries((prev) => [...prev.slice(1), nextLivePoint(prev[prev.length - 1])])
-    }, LIVE_STEP_MS)
-    return () => clearInterval(interval)
-  }, [isLive])
 
   const [historySearch, setHistorySearch] = useState('')
   const [historyDevFilter, setHistoryDevFilter] = useState('all')
@@ -112,13 +252,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [historyLimit, setHistoryLimit] = useState(25)
   const [historyPage, setHistoryPage] = useState(1)
 
+  const deviceOnline = lastDataAt !== null && now - lastDataAt < OFFLINE_AFTER_MS
+
   return (
     <AppContext.Provider
       value={{
         theme,
         toggleTheme,
-        leds,
+        user,
+        loginUser,
+        logoutUser,
+        devices,
+        pendingDevices,
         toggleLed,
+        notice,
+        dismissNotice,
         range,
         setRange,
         sensorType,
@@ -126,6 +274,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         isLive,
         setIsLive,
         liveSeries,
+        windSeries,
+        streamConnected,
+        mqttConnected,
+        deviceOnline,
+        actionsVersion,
         historySearch,
         setHistorySearch,
         historyDevFilter,

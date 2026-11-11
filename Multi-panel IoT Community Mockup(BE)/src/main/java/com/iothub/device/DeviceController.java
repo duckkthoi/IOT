@@ -1,5 +1,13 @@
 package com.iothub.device;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import com.iothub.config.OpenApiConfig;
+
 import com.iothub.common.ActiveStatus;
 import com.iothub.common.ApiException;
 import com.iothub.common.CsvWriter;
@@ -32,11 +40,14 @@ import java.util.Locale;
 import java.util.Map;
 
 /** Nhom API Thiet bi - SRS B.4 (UC1, UC3, UC5). */
+@Tag(name = OpenApiConfig.TAG_DEVICE)
 @RestController
 @RequestMapping("/api/devices")
 public class DeviceController {
 
     /** Body cua B.4.2: { "action": "ON", "brightness": 80 } (+ interval_ms khi BLINK). */
+    /** action = ON | OFF | BLINK; brightness 0..100; interval_ms 100..60000 khi BLINK. */
+    @io.swagger.v3.oas.annotations.media.Schema(description = "Lệnh điều khiển LED", example = "{\"action\":\"ON\",\"brightness\":80}")
     public record ControlRequest(String action, Integer brightness, Integer intervalMs) {}
 
     public record UpdateDeviceRequest(@Size(max = 100) String deviceName, @Size(max = 100) String location,
@@ -58,12 +69,16 @@ public class DeviceController {
     }
 
     /** B.4.1 - danh sach thiet bi va trang thai hien tai. */
+    @Operation(summary = "Danh sách LED và trạng thái hiện tại", description = "SRS B.4.1.")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(mediaType = "application/json",
+            examples = @ExampleObject(value = "{\"success\":true,\"data\":[{\"device_id\":1,\"device_code\":\"LED-01\",\"device_name\":\"LED 1\",\"current_state\":\"ON\",\"brightness\":100,\"mode\":\"MANUAL\",\"blink_interval_ms\":null,\"device_type\":\"led\",\"location\":\"Phòng thực nghiệm\",\"status\":\"active\"}]}")))
     @GetMapping
     public Map<String, Object> list() {
         List<Map<String, Object>> data = devices.findAllByOrderByDeviceId().stream().map(Device::toView).toList();
         return Map.of("success", true, "data", data);
     }
 
+    @Operation(summary = "Chi tiết một LED")
     @GetMapping("/{deviceId:\\d+}")
     public Map<String, Object> get(@PathVariable Integer deviceId) {
         return Map.of("success", true, "data", find(deviceId).toView());
@@ -73,6 +88,13 @@ public class DeviceController {
      * B.4.2 - gui lenh bat/tat/chinh do sang. Mac dinh cho device_response toi da 5s:
      * xac nhan -> 200 (is_confirmed = true); qua han -> 408. Them ?wait=false de tra ngay (is_confirmed = false).
      */
+    @Operation(summary = "Điều khiển một LED", description = "SRS B.4.2. action = ON | OFF | BLINK; brightness 0..100 (ON bỏ trống dùng độ sáng gần nhất hoặc 100); interval_ms 100..60000 cho BLINK. Backend publish device_control và chờ device_response tối đa 5 giây: 200 khi thiết bị xác nhận, 408 khi quá hạn, 502 khi thiết bị báo lỗi, 503 khi chưa kết nối broker. wait = false để trả ngay không chờ.")
+    @ApiResponse(responseCode = "200", description = "Thiết bị đã xác nhận", content = @Content(mediaType = "application/json",
+            examples = @ExampleObject(value = "{\"success\":true,\"action_id\":27,\"device_id\":1,\"device_code\":\"LED-01\",\"requested_state\":\"ON\",\"brightness\":100,\"is_confirmed\":true,\"status\":\"success\",\"current_state\":\"ON\",\"current_brightness\":100,\"mode\":\"MANUAL\"}")))
+    @ApiResponse(responseCode = "408", description = "Thiết bị không phản hồi", content = @Content(mediaType = "application/json",
+            examples = @ExampleObject(value = "{\"success\":false,\"message\":\"Không nhận được phản hồi từ thiết bị. Vui lòng thử lại.\"}")))
+    @ApiResponse(responseCode = "503", description = "Chưa kết nối MQTT broker", content = @Content(mediaType = "application/json",
+            examples = @ExampleObject(value = "{\"success\":false,\"message\":\"Không gửi được lệnh tới thiết bị: Chưa kết nối MQTT broker (tcp://localhost:1884)\"}")))
     @PutMapping("/{deviceId:\\d+}/control")
     public Map<String, Object> control(@PathVariable Integer deviceId, @RequestBody ControlRequest req,
                                        @RequestParam(required = false) Boolean wait, @CurrentUser AuthUser user) {
@@ -80,6 +102,7 @@ public class DeviceController {
     }
 
     /** Mo rong: bat / tat dong thoi tat ca LED. */
+    @Operation(summary = "Điều khiển tất cả LED", description = "Chỉ ON / OFF; mỗi LED một action_id để lịch sử đầy đủ.")
     @PutMapping("/control-all")
     public Map<String, Object> controlAll(@RequestBody ControlRequest req, @RequestParam(required = false) Boolean wait,
                                           @CurrentUser AuthUser user) {
@@ -87,6 +110,7 @@ public class DeviceController {
     }
 
     /** Admin doi ten / vi tri / ngung su dung thiet bi. */
+    @Operation(summary = "Sửa tên / vị trí / trạng thái LED (admin)")
     @PatchMapping("/{deviceId:\\d+}")
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
@@ -107,6 +131,9 @@ public class DeviceController {
      * Mo rong: device (ma/ten), action (ON|OFF|BLINK), status (pending|success|failed|unconfirmed),
      * source (manual|auto|schedule), time_range/from/to, sort (newest|oldest).
      */
+    @Operation(summary = "Lịch sử điều khiển", description = "SRS B.4.3. search (mã lệnh, thiết bị, người thực hiện), device_id, device (mã hoặc tên), action = ON | OFF | BLINK, status = pending | success | failed | unconfirmed, source = manual | auto | schedule, sort = newest | oldest. Tham số chung: page (mặc định 1), limit (mặc định 25, tối đa 500), time_range = all | 1h | 3h | 6h | 24h | today | custom (custom dùng from, to dạng ISO-8601).")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(mediaType = "application/json",
+            examples = @ExampleObject(value = "{\"success\":true,\"total\":28,\"page\":1,\"limit\":1,\"total_pages\":28,\"data\":[{\"id\":\"#H28\",\"action_id\":28,\"performed_at\":\"2026-11-11T07:00:58Z\",\"display_time\":\"11/11 14:00:58\",\"device_code\":\"LED-01\",\"device_name\":\"LED 1\",\"action\":\"OFF\",\"action_label\":\"TẮT\",\"is_confirmed\":true,\"status\":\"success\",\"status_label\":\"Thành công\",\"performed_by\":\"Phạm Minh Đức\",\"source\":\"manual\",\"source_label\":\"Thủ công\"}]}")))
     @GetMapping("/actions")
     public PageResponse<Map<String, Object>> actions(@RequestParam(required = false) Integer page,
                                                      @RequestParam(required = false) Integer limit,
@@ -125,6 +152,7 @@ public class DeviceController {
     }
 
     /** B.4.4 - cung tham so voi /actions, tra file CSV. */
+    @Operation(summary = "Xuất CSV lịch sử điều khiển", description = "SRS B.4.4. Cùng bộ lọc với /api/devices/actions.")
     @GetMapping("/actions/export")
     public void exportActions(@RequestParam(required = false) String search,
                               @RequestParam(name = "device_id", required = false) Integer deviceId,
@@ -144,6 +172,7 @@ public class DeviceController {
     }
 
     /** Mo rong: xem trang thai xac nhan cua mot lenh (dung khi goi control voi ?wait=false). */
+    @Operation(summary = "Trạng thái một lệnh", description = "Dùng khi điều khiển với wait = false để kiểm tra lệnh đã được xác nhận chưa.")
     @GetMapping("/actions/{actionId:\\d+}")
     public Map<String, Object> action(@PathVariable Long actionId) {
         return Map.of("success", true, "data", actionQuery.find(actionId));

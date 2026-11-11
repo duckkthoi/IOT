@@ -1,5 +1,13 @@
 package com.iothub.user;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import com.iothub.config.OpenApiConfig;
+
 import com.iothub.common.ApiException;
 import com.iothub.security.AuthUser;
 import com.iothub.security.CurrentUser;
@@ -24,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Trang "Thong tin ca nhan" + quan ly tai khoan cho admin (mo rong ngoai SRS). */
+@Tag(name = OpenApiConfig.TAG_USER)
 @RestController
 @RequestMapping("/api/users")
 public class UserController {
@@ -36,22 +45,26 @@ public class UserController {
         this.users = users;
     }
 
+    @Operation(summary = "Xem hồ sơ cá nhân")
     @GetMapping("/me")
     public Map<String, Object> me(@CurrentUser AuthUser user) {
         return Map.of("success", true, "user", UserView.of(auth.requireUser(user.userId())));
     }
 
+    @Operation(summary = "Cập nhật hồ sơ cá nhân", description = "Các trường bỏ trống được giữ nguyên.")
     @PutMapping("/me")
     public Map<String, Object> updateMe(@CurrentUser AuthUser user, @Valid @RequestBody UpdateProfileRequest req) {
         return Map.of("success", true, "user", UserView.of(auth.updateProfile(user.userId(), req)));
     }
 
+    @Operation(summary = "Đổi mật khẩu")
     @PutMapping("/me/password")
     public MessageResponse changePassword(@CurrentUser AuthUser user, @Valid @RequestBody ChangePasswordRequest req) {
         auth.changePassword(user.userId(), req);
         return MessageResponse.ok("Đổi mật khẩu thành công");
     }
 
+    @Operation(summary = "Danh sách tài khoản (admin)")
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
     public Map<String, Object> list() {
@@ -60,6 +73,7 @@ public class UserController {
     }
 
     /** Nang quyen admin / khoa tai khoan (SRS: "viec nang quyen admin do quan tri vien thuc hien"). */
+    @Operation(summary = "Khoá / nâng quyền tài khoản (admin)", description = "role = admin | user; status = active | inactive. Không thể tự hạ quyền hoặc tự khoá.")
     @PatchMapping("/{userId}")
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional

@@ -1,5 +1,13 @@
 package com.iothub.schedule;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import com.iothub.config.OpenApiConfig;
+
 import com.iothub.security.AuthUser;
 import com.iothub.security.CurrentUser;
 import com.iothub.user.AuthDtos.MessageResponse;
@@ -22,6 +30,7 @@ import java.util.Map;
  * { "device_id": 1, "action": "ON", "brightness": 80, "cron_expression": "0 0 18 * * *", "description": "Bat den 18h" }
  * device_id = null -> ap dung tat ca LED.
  */
+@Tag(name = OpenApiConfig.TAG_SCHEDULE)
 @RestController
 @RequestMapping("/api/schedules")
 public class ScheduleController {
@@ -32,11 +41,13 @@ public class ScheduleController {
         this.service = service;
     }
 
+    @Operation(summary = "Danh sách lịch trình")
     @GetMapping
     public Map<String, Object> list() {
         return Map.of("success", true, "data", service.list());
     }
 
+    @Operation(summary = "Tạo lịch trình (admin)", description = "cron_expression 5 hoặc 6 trường theo giờ Việt Nam, ví dụ 0 0 18 * * * (18:00 hằng ngày); device_id = null áp dụng cho tất cả LED.")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasRole('ADMIN')")
@@ -44,12 +55,14 @@ public class ScheduleController {
         return Map.of("success", true, "data", service.create(req, user.userId()));
     }
 
+    @Operation(summary = "Sửa lịch trình (admin)")
     @PutMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public Map<String, Object> update(@PathVariable Integer id, @RequestBody ScheduleService.ScheduleRequest req) {
         return Map.of("success", true, "data", service.update(id, req));
     }
 
+    @Operation(summary = "Xoá lịch trình (admin)")
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public MessageResponse delete(@PathVariable Integer id) {
@@ -57,6 +70,7 @@ public class ScheduleController {
         return MessageResponse.ok("Đã xoá lịch trình");
     }
 
+    @Operation(summary = "Chạy thử lịch trình ngay (admin)")
     @PostMapping("/{id}/run")
     @PreAuthorize("hasRole('ADMIN')")
     public Map<String, Object> runNow(@PathVariable Integer id) {

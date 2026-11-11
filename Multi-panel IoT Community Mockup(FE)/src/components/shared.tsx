@@ -1,4 +1,4 @@
-import { NavLink } from "react-router"
+import { Navigate, NavLink, useNavigate } from "react-router"
 import { useAppContext } from "../context/AppContext"
 
 export const CYAN = "#00e5ff"
@@ -16,8 +16,16 @@ export const AVATAR_URL =
 
 /* ── app header ──────────────────────────────────────────────── */
 export function AppHeader({ title }: { title: string }) {
-  const { theme, toggleTheme } = useAppContext()
+  const { theme, toggleTheme, user, logoutUser } = useAppContext()
   const isLight = theme === 'light'
+  const navigate = useNavigate()
+  const displayName = user?.full_name || user?.username || ""
+  const roleLabel = user?.role === "admin" ? "Quản trị viên" : "Người dùng"
+
+  async function handleLogout() {
+    await logoutUser()
+    navigate("/login", { replace: true })
+  }
 
   return (
     <div
@@ -88,10 +96,10 @@ export function AppHeader({ title }: { title: string }) {
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <div style={{ textAlign: "right" }}>
             <div style={{ fontSize: 11, fontWeight: 600, color: "#fff" }}>
-              Minh Đức
+              {displayName}
             </div>
             <div style={{ fontSize: 10, color: "rgba(255,255,255,0.65)" }}>
-              Quản trị viên
+              {roleLabel}
             </div>
           </div>
           <div
@@ -109,8 +117,8 @@ export function AppHeader({ title }: { title: string }) {
             }}
           >
             <img
-              src={AVATAR_URL}
-              alt="Minh Đức"
+              src={user?.avatar_url || AVATAR_URL}
+              alt={displayName}
               style={{
                 width: "100%",
                 height: "100%",
@@ -120,6 +128,24 @@ export function AppHeader({ title }: { title: string }) {
             />
           </div>
         </div>
+
+        <button
+          onClick={handleLogout}
+          title="Đăng xuất"
+          style={{
+            background: "rgba(255,255,255,0.12)",
+            border: "1px solid rgba(255,255,255,0.3)",
+            borderRadius: 20,
+            padding: "4px 10px",
+            color: "#fff",
+            fontSize: 11,
+            fontWeight: 600,
+            cursor: "pointer",
+            fontFamily: "Inter,sans-serif",
+          }}
+        >
+          Đăng xuất
+        </button>
       </div>
     </div>
   )
@@ -133,9 +159,20 @@ const NAV = [
   { icon: "◉", to: "/profile", label: "Thông tin cá nhân" },
 ]
 
+// Trạng thái hệ thống thật: trình duyệt <-> backend, backend <-> broker MQTT, ESP8266 còn gửi dữ liệu
+function useSystemStatus(isLight: boolean) {
+  const { streamConnected, mqttConnected, deviceOnline } = useAppContext()
+  const warn = isLight ? "#b45309" : YELLOW
+  if (!streamConnected) return { text: "Mất kết nối backend", color: isLight ? "#b91c1c" : CORAL }
+  if (mqttConnected === false) return { text: "Backend chưa nối MQTT", color: warn }
+  if (!deviceOnline) return { text: "Thiết bị mất tín hiệu", color: warn }
+  return { text: "Hoạt động bình thường", color: isLight ? "#15803d" : GREEN }
+}
+
 export function Sidebar() {
   const { theme } = useAppContext()
   const isLight = theme === 'light'
+  const status = useSystemStatus(isLight)
 
   return (
     <div
@@ -306,13 +343,13 @@ export function Sidebar() {
                 width: 6,
                 height: 6,
                 borderRadius: "50%",
-                background: GREEN,
-                boxShadow: `0 0 5px ${GREEN}`,
+                background: status.color,
+                boxShadow: `0 0 5px ${status.color}`,
                 animation: "pulse-slow 2s ease-in-out infinite",
               }}
             />
-            <span style={{ fontSize: 10, color: isLight ? "#15803d" : "rgba(220,240,245,0.55)", fontWeight: 500 }}>
-              Hoạt động bình thường
+            <span style={{ fontSize: 10, color: status.color, fontWeight: 500 }}>
+              {status.text}
             </span>
           </div>
         </div>
@@ -331,8 +368,11 @@ export function PageLayout({
   contentStyle?: React.CSSProperties
   children: React.ReactNode
 }) {
-  const { theme } = useAppContext()
+  const { theme, user, notice, dismissNotice } = useAppContext()
   const isLight = theme === 'light'
+
+  // Các trang trong hệ thống đều cần đăng nhập
+  if (!user) return <Navigate to="/login" replace />
 
   return (
     <div
@@ -348,6 +388,31 @@ export function PageLayout({
         <Sidebar />
         <div style={{ flex: 1, overflow: 'auto', ...contentStyle }}>{children}</div>
       </div>
+      {notice && (
+        <div
+          role="alert"
+          onClick={dismissNotice}
+          style={{
+            position: 'fixed',
+            right: 20,
+            bottom: 20,
+            maxWidth: 380,
+            zIndex: 50,
+            cursor: 'pointer',
+            padding: '10px 14px',
+            borderRadius: 10,
+            fontSize: 12,
+            fontWeight: 600,
+            lineHeight: 1.45,
+            boxShadow: '0 8px 24px rgba(0,0,0,0.18)',
+            background: notice.type === 'error' ? (isLight ? '#fee2e2' : '#3a1418') : isLight ? '#dcfce7' : '#0f2e1a',
+            border: `1px solid ${notice.type === 'error' ? (isLight ? '#fca5a5' : '#ff6b6b66') : isLight ? '#86efac' : '#27c93f66'}`,
+            color: notice.type === 'error' ? (isLight ? '#b91c1c' : CORAL) : isLight ? '#15803d' : GREEN,
+          }}
+        >
+          {notice.text}
+        </div>
+      )}
     </div>
   )
 }

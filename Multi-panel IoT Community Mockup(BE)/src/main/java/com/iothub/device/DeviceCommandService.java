@@ -199,7 +199,7 @@ public class DeviceCommandService {
         return result(d, resp);
     }
 
-    /** Mo rong: bat/tat ca 3 LED. Gui tung lenh rieng (moi LED mot action_id) de luu lich su day du. */
+    /** Mo rong: bat/tat tat ca LED. Gui tung lenh rieng (moi LED mot action_id) de luu lich su day du. */
     public Map<String, Object> controlAll(String action, Integer brightness, Integer userId, Boolean waitOverride) {
         List<Device> targets = devices.findByStatusOrderByDeviceId(ActiveStatus.active);
         if (targets.isEmpty()) throw ApiException.badRequest("Không có thiết bị nào đang hoạt động");

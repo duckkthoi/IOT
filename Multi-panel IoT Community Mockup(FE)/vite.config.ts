@@ -10,6 +10,14 @@ export default defineConfig(({ mode }) => {
   // .figma/make/deploy-preview passes `--mode development` for cached-preview builds.
   const emitSourcemaps = mode === "development"
 
+  // Backend Spring Boot (REST + SSE). Frontend gọi /api/... cùng origin, Vite chuyển tiếp sang đây.
+  const backendProxy = {
+    "/api": {
+      target: process.env.BACKEND_URL || "http://localhost:3000",
+      changeOrigin: true,
+    },
+  }
+
   return {
     base: process.env.FIGMA_PUBLIC_URL
       ? `${process.env.FIGMA_PUBLIC_URL}/`
@@ -36,10 +44,12 @@ export default defineConfig(({ mode }) => {
       port: parseInt(process.env.PORT || "8443"),
       strictPort: true,
       watch: { ignored: ["**/.figma/**"] },
+      proxy: backendProxy,
     },
     preview: {
       host: "0.0.0.0",
       port: parseInt(process.env.PORT || "8443"),
+      proxy: backendProxy,
     },
   }
 })

@@ -12,6 +12,7 @@ public final class AuthDtos {
     private AuthDtos() {
     }
 
+    @io.swagger.v3.oas.annotations.media.Schema(description = "Đăng ký tài khoản", example = "{\"full_name\":\"Nguyễn Văn A\",\"username\":\"nguyenvana\",\"email\":\"nguyenvana@example.com\",\"password\":\"matkhau123\",\"confirm_password\":\"matkhau123\"}")
     public record RegisterRequest(
             @NotBlank(message = "Họ và tên không được để trống")
             @Size(max = 100, message = "Họ và tên tối đa 100 ký tự")
@@ -33,6 +34,7 @@ public final class AuthDtos {
 
     public record RegisterResponse(boolean success, String message, Integer userId) {}
 
+    @io.swagger.v3.oas.annotations.media.Schema(description = "Đăng nhập bằng email hoặc tên đăng nhập", example = "{\"identifier\":\"admin\",\"password\":\"admin123\",\"remember_me\":true}")
     public record LoginRequest(
             @NotBlank(message = "Vui lòng nhập email hoặc tên đăng nhập") String identifier,
             @NotBlank(message = "Vui lòng nhập mật khẩu") String password,

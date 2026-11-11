@@ -211,7 +211,7 @@ public class SensorQueryService {
             p.put("time", label);
             Map<String, BigDecimal> values = agg.getOrDefault(b, Map.of());
             for (String ty : types) {
-                p.put(ty, round(values.get(ty), "light".equals(ty) ? 0 : 1));
+                p.put(ty, round(values.get(ty), 1));
             }
             p.put("start", start);
             series.add(p);
@@ -420,7 +420,7 @@ public class SensorQueryService {
     // ------------------------------------------------------------------ helpers
 
     private Map<String, String> unitsByType() {
-        Map<String, String> units = new HashMap<>(Map.of("temperature", "°C", "light", "Lx", "humidity", "%"));
+        Map<String, String> units = new HashMap<>(Map.of("temperature", "°C", "light", "lux", "humidity", "%"));
         jdbc.query("SELECT sensor_type, unit FROM sensors WHERE status = 'active'", rs -> {
             units.put(rs.getString("sensor_type"), rs.getString("unit"));
         });

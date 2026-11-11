@@ -1,11 +1,12 @@
-import { useState, useMemo } from 'react'
+import { useState, useEffect } from 'react'
 import { MONO, PageLayout, TablePagination } from '../components/shared'
 import {
-  getIndividualSensorReadings,
-  exportIndividualReadingsCsv,
+  fetchSensorReadings,
+  exportSensorReadingsCsv,
   IndividualReadingQueryParams,
   IndividualSensorReading,
-} from '../services/mockApi'
+  PaginatedResult,
+} from '../services/api'
 import { useAppContext } from '../context/AppContext'
 
 type TypeFilter = NonNullable<IndividualReadingQueryParams['type']>
@@ -56,10 +57,45 @@ export default function Sensor() {
   const [limit, setLimit] = useState(10)
   const [copiedId, setCopiedId] = useState<string | null>(null)
 
-  const result = useMemo(
-    () => getIndividualSensorReadings({ page, limit, search, type: typeFilter, sort: sortOption }),
-    [page, limit, search, typeFilter, sortOption]
-  )
+  const [result, setResult] = useState<PaginatedResult<IndividualSensorReading>>({
+    success: true,
+    total: 0,
+    page: 1,
+    limit,
+    totalPages: 1,
+    data: [],
+  })
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [exporting, setExporting] = useState(false)
+
+  // GET /api/sensors/readings mỗi khi đổi trang / bộ lọc đã áp dụng
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    fetchSensorReadings({ page, limit, search, type: typeFilter, sort: sortOption })
+      .then((r) => {
+        if (cancelled) return
+        setResult(r)
+        setError('')
+      })
+      .catch((e) => !cancelled && setError(e instanceof Error ? e.message : 'Không tải được dữ liệu'))
+      .finally(() => !cancelled && setLoading(false))
+    return () => {
+      cancelled = true
+    }
+  }, [page, limit, search, typeFilter, sortOption])
+
+  async function handleExport() {
+    setExporting(true)
+    try {
+      await exportSensorReadingsCsv({ search, type: typeFilter, sort: sortOption })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Xuất CSV thất bại')
+    } finally {
+      setExporting(false)
+    }
+  }
 
   function handleSearch() {
     setSearch(searchInput.trim())
@@ -273,8 +309,9 @@ export default function Sensor() {
             </div>
 
             <button
-              onClick={() => exportIndividualReadingsCsv(result.data)}
-              title="Xuất dữ liệu ra file CSV"
+              onClick={handleExport}
+              disabled={exporting}
+              title="Xuất toàn bộ bản ghi khớp bộ lọc ra file CSV"
               style={{
                 marginLeft: 'auto',
                 display: 'inline-flex',
@@ -288,7 +325,7 @@ export default function Sensor() {
                 fontSize: 12,
                 fontWeight: 600,
                 fontFamily: 'Inter,sans-serif',
-                cursor: 'pointer',
+                cursor: exporting ? 'progress' : 'pointer',
               }}
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
@@ -296,7 +333,7 @@ export default function Sensor() {
                 <polyline points="7 10 12 15 17 10" />
                 <line x1="12" y1="15" x2="12" y2="3" />
               </svg>
-              Xuất CSV
+              {exporting ? 'Đang xuất...' : 'Xuất CSV'}
             </button>
           </div>
         </div>
@@ -332,30 +369,39 @@ export default function Sensor() {
               </tr>
             </thead>
             <tbody>
-              {result.data.length === 0 ? (
+              {error || result.data.length === 0 ? (
                 <tr>
-                  <td colSpan={5} style={{ padding: '42px 20px', textAlign: 'center', color: textMuted, fontSize: 13 }}>
-                    Không tìm thấy bản ghi cảm biến phù hợp.
+                  <td
+                    colSpan={5}
+                    style={{
+                      padding: '42px 20px',
+                      textAlign: 'center',
+                      color: error ? (isLight ? '#b91c1c' : '#ff6b6b') : textMuted,
+                      fontSize: 13,
+                    }}
+                  >
+                    {error || (loading ? 'Đang tải dữ liệu...' : 'Không tìm thấy bản ghi cảm biến phù hợp.')}
                   </td>
                 </tr>
               ) : (
-                result.data.map((row) => {
+                result.data.map((row, idx) => {
+                  const no = (result.page - 1) * result.limit + idx + 1
                   const meta = TYPE_META[row.type]
                   const valueColors = isLight ? meta.light : meta.dark
                   return (
                     <tr
-                      key={row.id + row.no}
+                      key={row.data_id}
                       style={{ borderBottom: `1px solid ${isLight ? '#f1f5f9' : 'rgba(255,255,255,0.05)'}`, transition: 'background .15s' }}
                       onMouseEnter={(e) => (e.currentTarget.style.background = isLight ? '#f8fafc' : 'rgba(255,255,255,0.03)')}
                       onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
                     >
                       <td style={{ ...tdStyle, textAlign: 'center', fontSize: 12, color: isLight ? '#475569' : '#94a3b8' }}>
-                        {row.no}
+                        {no}
                       </td>
                       <td style={{ ...tdStyle, fontSize: 12, fontFamily: MONO, color: isLight ? '#334155' : '#cbd5e1' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.id}</span>
-                          {renderCopyButton(`id-${row.id}-${row.no}`, row.id, 'Sao chép ID')}
+                          {renderCopyButton(`id-${row.data_id}`, row.id, 'Sao chép ID')}
                         </div>
                       </td>
                       <td style={tdStyle}>
@@ -377,13 +423,13 @@ export default function Sensor() {
                             color: valueColors.fg,
                           }}
                         >
-                          {row.formattedValue.replace('Lux', 'lx')}
+                          {row.formattedValue}
                         </span>
                       </td>
                       <td style={{ ...tdStyle, fontSize: 12, fontFamily: MONO, color: isLight ? '#475569' : '#94a3b8' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.timestamp}</span>
-                          {renderCopyButton(`time-${row.id}-${row.no}`, row.timestamp, 'Sao chép thời gian')}
+                          {renderCopyButton(`time-${row.data_id}`, row.timestamp, 'Sao chép thời gian')}
                         </div>
                       </td>
                     </tr>

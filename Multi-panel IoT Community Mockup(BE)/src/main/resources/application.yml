@@ -48,6 +48,12 @@ spring:
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
+    persist-authorization: true      # giữ token sau khi tải lại trang
+    display-request-duration: true   # hiện thời gian phản hồi
+    try-it-out-enabled: true
+    filter: true                     # ô lọc theo tên nhóm
+    doc-expansion: list
+    default-models-expand-depth: 0   # thu gọn danh sách schema cuối trang
   api-docs:
     path: /v3/api-docs
 
@@ -78,7 +84,7 @@ app:
   simulator:
     # true = khong can phan cung/broker: backend tu sinh du lieu cam bien va tu xac nhan lenh LED.
     enabled: ${SIMULATOR_ENABLED:false}
-    interval-ms: 5000
+    interval-ms: 2000                 # giong chu ky gui cua firmware
   oauth:
     google:
       client-id: ${GOOGLE_CLIENT_ID:}

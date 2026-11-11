@@ -4,7 +4,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 /**
- * Payload topic sensor_data (SRS B.5.1), firmware gui moi 5 giay:
+ * Payload topic sensor_data (SRS B.5.1), firmware gui moi 2 giay:
  * <pre>
  * { "device_mac": "AA:BB:CC:DD:EE:FF",
  *   "readings": [ { "sensor_code": "TEMP-01", "value": 28.5 },

@@ -1,12 +1,14 @@
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useEffect } from 'react'
 import { CYAN, CORAL, GREEN, MONO, PageLayout, TablePagination, THead, TRow, TD } from '../components/shared'
 import {
-  getDeviceActions,
+  fetchDeviceActions,
   exportDeviceActionsCsv,
-  subscribeDeviceActions,
-  DEVICES,
   DeviceActionsQueryParams,
-} from '../services/mockApi'
+  DeviceActionLabel,
+  DeviceActionRecord,
+  DeviceActionStatus,
+  PaginatedResult,
+} from '../services/api'
 import { useAppContext } from '../context/AppContext'
 
 type SortOrder = NonNullable<DeviceActionsQueryParams['sort']>
@@ -20,10 +22,10 @@ const filterSelectStyle: React.CSSProperties = {
 }
 
 /* action log badge — static, shows what happened */
-function ActionBadge({ action }: { action: 'BẬT' | 'TẮT' }) {
+function ActionBadge({ action }: { action: DeviceActionLabel }) {
   const { theme } = useAppContext()
   const isLight = theme === 'light'
-  const on = action === 'BẬT'
+  const on = action !== 'TẮT' // BẬT hoặc NHẤP NHÁY
   return (
     <div
       style={{
@@ -60,14 +62,14 @@ function ActionBadge({ action }: { action: 'BẬT' | 'TẮT' }) {
           letterSpacing: 0.5,
         }}
       >
-        {on ? 'Đã bật' : 'Đã tắt'}
+        {action === 'NHẤP NHÁY' ? 'Nhấp nháy' : on ? 'Đã bật' : 'Đã tắt'}
       </span>
     </div>
   )
 }
 
 /* Trạng thái thực thi: Thành công / Thất bại / Đang xử lý */
-function StatusPill({ status }: { status: 'Thành công' | 'Thất bại' | 'Đang xử lý' }) {
+function StatusPill({ status }: { status: DeviceActionStatus }) {
   const { theme } = useAppContext()
   const isLight = theme === 'light'
   if (status === 'Đang xử lý') {
@@ -124,7 +126,7 @@ function StatusPill({ status }: { status: 'Thành công' | 'Thất bại' | 'Đa
         border: `1px solid ${ok ? (isLight ? '#86efac' : '#27c93f44') : isLight ? '#fca5a5' : '#ff547044'}`,
       }}
     >
-      <span style={{ fontSize: 12 }}>{ok ? '✓' : '✕'}</span>
+      <span style={{ fontSize: 12 }}>{ok ? '✓' : status === 'Chưa xác nhận' ? '?' : '✕'}</span>
       {status}
     </span>
   )
@@ -133,6 +135,8 @@ function StatusPill({ status }: { status: 'Thành công' | 'Thất bại' | 'Đa
 export default function History() {
   const {
     theme,
+    devices,
+    actionsVersion,
     historySearch: search,
     setHistorySearch: setSearch,
     historyDevFilter: devFilter,
@@ -148,23 +152,50 @@ export default function History() {
   const [statusFilter, setStatusFilter] = useState('all')
   const [sortOrder, setSortOrder] = useState<SortOrder>('Newest First')
   const [isRefreshing, setIsRefreshing] = useState(false)
-  const [dataVersion, setDataVersion] = useState(0)
+  const [refreshKey, setRefreshKey] = useState(0)
+  const [result, setResult] = useState<PaginatedResult<DeviceActionRecord>>({
+    success: true,
+    total: 0,
+    page: 1,
+    limit,
+    totalPages: 1,
+    data: [],
+  })
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
-  // Tải lại bảng khi có bản ghi mới hoặc trạng thái thay đổi
-  useEffect(() => subscribeDeviceActions(() => setDataVersion((v) => v + 1)), [])
+  // Nội dung đang gõ; chỉ áp dụng khi bấm "Tìm kiếm" hoặc Enter (giống trang Dữ liệu cảm biến)
+  const [searchInput, setSearchInput] = useState(search)
+
+  function handleSearch() {
+    setSearch(searchInput.trim())
+    setPage(1)
+  }
 
   const query: DeviceActionsQueryParams = {
     search,
     device_name: devFilter,
-    action: actFilter,
-    status: statusFilter,
+    action: actFilter === 'all' ? undefined : actFilter,
+    status: statusFilter === 'all' ? undefined : statusFilter,
     sort: sortOrder,
   }
 
-  const result = useMemo(
-    () => getDeviceActions({ ...query, page, limit }),
-    [page, limit, search, devFilter, actFilter, statusFilter, sortOrder, isRefreshing, dataVersion]
-  )
+  // GET /api/devices/actions; actionsVersion tăng khi SSE báo có lệnh mới / đổi trạng thái xác nhận
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    fetchDeviceActions({ ...query, page, limit })
+      .then((r) => {
+        if (cancelled) return
+        setResult(r)
+        setError('')
+      })
+      .catch((e) => !cancelled && setError(e instanceof Error ? e.message : 'Không tải được lịch sử'))
+      .finally(() => !cancelled && setLoading(false))
+    return () => {
+      cancelled = true
+    }
+  }, [page, limit, search, devFilter, actFilter, statusFilter, sortOrder, refreshKey, actionsVersion])
 
   // Đổi bộ lọc thì quay về trang 1
   const withPageReset =
@@ -176,12 +207,13 @@ export default function History() {
 
   function handleRefresh() {
     setIsRefreshing(true)
+    setRefreshKey((k) => k + 1)
     setTimeout(() => setIsRefreshing(false), 250)
   }
 
-  // Xuất toàn bộ bản ghi khớp bộ lọc, không chỉ trang hiện tại
+  // Xuất toàn bộ bản ghi khớp bộ lọc (backend tạo file CSV), không chỉ trang hiện tại
   function handleExportCsv() {
-    exportDeviceActionsCsv(getDeviceActions({ ...query, page: 1, limit: Math.max(1, result.total) }).data)
+    exportDeviceActionsCsv(query).catch((e) => setError(e instanceof Error ? e.message : 'Xuất CSV thất bại'))
   }
 
   return (
@@ -212,30 +244,53 @@ export default function History() {
           boxShadow: isLight ? '0 1px 3px rgba(0,0,0,0.04)' : 'none',
         }}
       >
-        <input
-          placeholder="🔍  Tìm kiếm lịch sử theo ID, người dùng, nguồn..."
-          value={search}
-          onChange={(e) => withPageReset(setSearch)(e.target.value)}
-          style={{
-            flex: 1,
-            minWidth: 160,
-            background: isLight ? '#ffffff' : '#0c1f2e',
-            border: `1px solid ${isLight ? '#cbd5e1' : 'rgba(0,229,255,0.22)'}`,
-            borderRadius: 7,
-            padding: '6px 11px',
-            fontSize: 11,
-            color: isLight ? '#0f172a' : '#eef6f8',
-            fontFamily: 'Inter,sans-serif',
-            outline: 'none',
-            boxShadow: isLight ? '0 1px 2px rgba(0,0,0,0.05)' : '0 2px 6px rgba(0,0,0,0.2)',
-          }}
-        />
+        <div style={{ position: 'relative', display: 'flex', alignItems: 'center', flex: 1, minWidth: 220 }}>
+          <input
+            placeholder="🔍"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleSearch()
+            }}
+            style={{
+              width: '100%',
+              background: isLight ? '#ffffff' : '#0c1f2e',
+              border: `1px solid ${isLight ? '#cbd5e1' : 'rgba(0,229,255,0.22)'}`,
+              borderRadius: 7,
+              padding: '6px 88px 6px 11px',
+              fontSize: 11,
+              color: isLight ? '#0f172a' : '#eef6f8',
+              fontFamily: 'Inter,sans-serif',
+              outline: 'none',
+              boxShadow: isLight ? '0 1px 2px rgba(0,0,0,0.05)' : '0 2px 6px rgba(0,0,0,0.2)',
+            }}
+          />
+          <button
+            onClick={handleSearch}
+            title="Tìm theo mã lệnh, thiết bị hoặc người thực hiện"
+            style={{
+              position: 'absolute',
+              right: 3,
+              padding: '3px 12px',
+              borderRadius: 18,
+              border: 'none',
+              background: '#1890ff',
+              color: '#ffffff',
+              fontSize: 11,
+              fontWeight: 600,
+              fontFamily: 'Inter,sans-serif',
+              cursor: 'pointer',
+            }}
+          >
+            Tìm kiếm
+          </button>
+        </div>
 
         <select value={devFilter} onChange={(e) => withPageReset(setDevFilter)(e.target.value)} style={filterSelectStyle}>
           <option value="all">Tất cả thiết bị</option>
-          {DEVICES.map((d) => (
-            <option key={d.code} value={d.name}>
-              {d.name}
+          {devices.map((d) => (
+            <option key={d.device_code} value={d.device_code}>
+              {d.device_name}
             </option>
           ))}
         </select>
@@ -244,6 +299,7 @@ export default function History() {
           <option value="all">Tất cả hành động</option>
           <option value="BẬT">BẬT</option>
           <option value="TẮT">TẮT</option>
+          <option value="NHẤP NHÁY">NHẤP NHÁY</option>
         </select>
 
         <select
@@ -255,6 +311,7 @@ export default function History() {
           <option value="Thành công">Thành công</option>
           <option value="Thất bại">Thất bại</option>
           <option value="Đang xử lý">Đang xử lý</option>
+          <option value="Chưa xác nhận">Chưa xác nhận</option>
         </select>
 
         <select
@@ -343,18 +400,18 @@ export default function History() {
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <THead cols={['STT', 'ID', 'Thời gian', 'Thiết bị', 'Hành động', 'Trạng thái', 'Người thực hiện']} />
             <tbody>
-              {result.data.length === 0 ? (
+              {error || result.data.length === 0 ? (
                 <tr>
                   <td
                     colSpan={7}
                     style={{
                       padding: '36px',
                       textAlign: 'center',
-                      color: isLight ? '#94a3b8' : 'rgba(220,240,245,0.35)',
+                      color: error ? (isLight ? '#b91c1c' : CORAL) : isLight ? '#94a3b8' : 'rgba(220,240,245,0.35)',
                       fontSize: 13,
                     }}
                   >
-                    Không có bản ghi phù hợp với bộ lọc hiện tại.
+                    {error || (loading ? 'Đang tải dữ liệu...' : 'Không có bản ghi phù hợp với bộ lọc hiện tại.')}
                   </td>
                 </tr>
               ) : (
@@ -388,7 +445,9 @@ export default function History() {
                       <ActionBadge action={r.action} />
                     </TD>
                     <TD>
-                      <StatusPill status={r.status} />
+                      <span title={r.message ?? undefined}>
+                        <StatusPill status={r.status} />
+                      </span>
                     </TD>
                     <TD accent={isLight ? '#0f172a' : '#eef6f8'}>{r.performed_by}</TD>
                   </TRow>

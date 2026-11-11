@@ -26,14 +26,14 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Gia lap NodeMCU khi chua co phan cung / broker (app.simulator.enabled = true):
- * - moi 5 giay sinh du lieu TEMP-01 / HUM-01 / LIGHT-01 nhu firmware;
+ * - moi 2 giay (app.simulator.interval-ms) sinh du lieu TEMP-01 / HUM-01 / LIGHT-01 nhu firmware;
  * - nhan lenh device_control, kiem tra giong firmware va tra device_response sau ~300ms.
  */
 @Component
 public class DeviceSimulator {
 
     private static final Logger log = LoggerFactory.getLogger(DeviceSimulator.class);
-    private static final List<String> LED_CODES = List.of("LED-01", "LED-02", "LED-03");
+    private static final List<String> LED_CODES = List.of("LED-01", "LED-02", "LED-03", "LED-04");
 
     private final AppProperties props;
     private final SensorIngestService sensorIngest;
@@ -100,7 +100,7 @@ public class DeviceSimulator {
             return new DeviceResponseMessage(cmd.actionId(), "ALL", "success", actual > 0 ? "ON" : "OFF", actual,
                     "MANUAL", null, null, now);
         }
-        if (!LED_CODES.contains(cmd.deviceCode())) return error(cmd, "device_code phai la LED-01, LED-02 hoac LED-03", now);
+        if (!LED_CODES.contains(cmd.deviceCode())) return error(cmd, "device_code phai la LED-01, LED-02, LED-03 hoac LED-04", now);
         boolean blink = "BLINK".equals(action);
         if (!blink && !"ON".equals(action) && !"OFF".equals(action)) return error(cmd, "action phai la ON, OFF hoac BLINK", now);
         Integer interval = null;

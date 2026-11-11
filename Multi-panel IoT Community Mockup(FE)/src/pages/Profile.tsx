@@ -8,8 +8,12 @@ import {
   MONO,
   PageLayout,
 } from "../components/shared"
-
+import { useEffect, useState } from "react"
+import { DashboardStats, fetchDashboardStats } from "../services/api"
 import { useAppContext } from "../context/AppContext"
+
+// Swagger UI của backend (cùng máy chủ, cổng 3000)
+const SWAGGER_URL = `${window.location.protocol}//${window.location.hostname}:3000/swagger-ui.html`
 
 function GlassTile({
   title,
@@ -117,8 +121,27 @@ function InfoRow({
 }
 
 export default function Profile() {
-  const { theme } = useAppContext()
+  const { theme, user, actionsVersion } = useAppContext()
   const isLight = theme === "light"
+  const fullName = user?.full_name || user?.username || ""
+  const roleLabel = user?.role === "admin" ? "Quản trị viên" : "Người dùng"
+
+  // GET /api/dashboard/stats - làm mới mỗi 10 giây và khi có lệnh điều khiển mới
+  const [stats, setStats] = useState<DashboardStats | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    const load = () =>
+      fetchDashboardStats()
+        .then((s) => !cancelled && setStats(s))
+        .catch(() => {})
+    load()
+    const t = setInterval(load, 10_000)
+    return () => {
+      cancelled = true
+      clearInterval(t)
+    }
+  }, [actionsVersion])
+  const fmt = (n: number | undefined) => (n === undefined ? "--" : n.toLocaleString("vi-VN"))
 
   return (
     <PageLayout title="Thông tin cá nhân" contentStyle={{ padding: 16 }}>
@@ -153,10 +176,10 @@ export default function Profile() {
                 marginBottom: 3,
               }}
             >
-              Phạm Minh Đức
+              {fullName}
             </div>
             <div style={{ fontSize: 12, color: isLight ? "#0284c7" : CYAN, marginBottom: 8, fontWeight: 600 }}>
-              Sinh viên CNTT · Quản trị viên
+              Sinh viên CNTT · {roleLabel}
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
               {[
@@ -201,8 +224,8 @@ export default function Profile() {
             }}
           >
             <img
-              src={AVATAR_URL}
-              alt="Minh Đức"
+              src={user?.avatar_url || AVATAR_URL}
+              alt={fullName}
               style={{
                 width: "100%",
                 height: "100%",
@@ -225,22 +248,22 @@ export default function Profile() {
         {/* three tiles */}
         <div style={{ display: "flex", gap: 10 }}>
           <GlassTile title="Cá nhân" icon="👤">
-            <InfoRow label="Họ và Tên" value="Phạm Minh Đức" />
+            <InfoRow label="Họ và Tên" value={fullName} />
             <InfoRow
               label="Mã sinh viên"
-              value="B23DCCN185"
+              value={user?.student_code || "--"}
               color={isLight ? "#d97706" : "rgba(240,192,64,0.9)"}
             />
             <InfoRow label="Khoa" value="Công nghệ thông tin" />
             <InfoRow label="Năm học" value="2026 – 2027" />
-            <InfoRow label="Vai trò" value="Quản trị viên" color={isLight ? "#dc2626" : CORAL} />
+            <InfoRow label="Vai trò" value={roleLabel} color={isLight ? "#dc2626" : CORAL} />
           </GlassTile>
 
           <GlassTile title="Liên hệ" icon="🔗">
             <InfoRow
               label="Email"
-              value="ducminhphamhd@gmail.com"
-              href="mailto:ducminhphamhd@gmail.com"
+              value={user?.email || "--"}
+              href={user?.email ? `mailto:${user.email}` : undefined}
               color={isLight ? "#0284c7" : CYAN}
             />
             <InfoRow
@@ -268,7 +291,7 @@ export default function Profile() {
             <InfoRow
               label="API Document"
               value="Xem tài liệu API →"
-              href="#"
+              href={SWAGGER_URL}
               color={isLight ? "#0284c7" : CYAN}
             />
             <InfoRow label="Phiên bản" value="v2.4.1" color={isLight ? "#d97706" : YELLOW} />
@@ -284,10 +307,10 @@ export default function Profile() {
         {/* stats */}
         <div style={{ display: "flex", gap: 8 }}>
           {[
-            { l: "Thiết bị kết nối", v: "12", c: isLight ? "#0284c7" : CYAN },
-            { l: "Dữ liệu hôm nay", v: "2,841", c: isLight ? "#d97706" : YELLOW },
-            { l: "Cảnh báo", v: "3", c: isLight ? "#dc2626" : CORAL },
-            { l: "Uptime", v: "99.8%", c: isLight ? "#16a34a" : GREEN },
+            { l: "Thiết bị kết nối", v: fmt(stats?.devices_active), c: isLight ? "#0284c7" : CYAN },
+            { l: "Dữ liệu hôm nay", v: fmt(stats?.records_today), c: isLight ? "#d97706" : YELLOW },
+            { l: "Cảnh báo hôm nay", v: fmt(stats?.warnings_today), c: isLight ? "#dc2626" : CORAL },
+            { l: "Uptime hôm nay", v: stats ? `${stats.uptime_percent}%` : "--", c: isLight ? "#16a34a" : GREEN },
           ].map((s) => (
             <div
               key={s.l}

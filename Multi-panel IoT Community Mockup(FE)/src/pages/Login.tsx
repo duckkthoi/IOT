@@ -1,19 +1,23 @@
 import { useState } from "react"
-import { useNavigate } from "react-router"
-import { CYAN, CORAL, YELLOW } from "../components/shared"
+import { Navigate, useNavigate } from "react-router"
+import { CYAN, CORAL } from "../components/shared"
 import { useAppContext } from "../context/AppContext"
 
 export default function Login() {
   const navigate = useNavigate()
-  const { theme } = useAppContext()
+  const { theme, user, loginUser } = useAppContext()
   const isLight = theme === "light"
   const [email, setEmail] = useState("")
   const [pass, setPass] = useState("")
   const [show, setShow] = useState(false)
+  const [remember, setRemember] = useState(false)
   const [err, setErr] = useState("")
   const [loading, setLoading] = useState(false)
 
-  function handleSubmit(e: React.FormEvent) {
+  // Đã đăng nhập thì vào thẳng Trang chủ
+  if (user && !loading) return <Navigate to="/" replace />
+
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!email || !pass) {
       setErr("Vui lòng nhập đầy đủ thông tin.")
@@ -21,10 +25,15 @@ export default function Login() {
     }
     setErr("")
     setLoading(true)
-    setTimeout(() => {
+    try {
+      // POST /api/auth/login - identifier là email hoặc tên đăng nhập
+      await loginUser(email.trim(), pass, remember)
+      navigate("/", { replace: true })
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "Đăng nhập thất bại")
+    } finally {
       setLoading(false)
-      navigate("/")
-    }, 900)
+    }
   }
 
   return (
@@ -225,6 +234,8 @@ export default function Login() {
               >
                 <input
                   type="checkbox"
+                  checked={remember}
+                  onChange={(e) => setRemember(e.target.checked)}
                   style={{ accentColor: isLight ? "#0284c7" : CYAN, width: 14, height: 14 }}
                 />
                 <span style={{ fontSize: 12, color: isLight ? "#64748b" : "rgba(220,240,245,0.5)" }}>
@@ -315,65 +326,6 @@ export default function Login() {
               )}
             </button>
           </form>
-
-          {/* divider */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-              margin: "18px 0",
-            }}
-          >
-            <div
-              style={{
-                flex: 1,
-                height: 1,
-                background: isLight ? "#e2e8f0" : "rgba(255,255,255,0.08)",
-              }}
-            />
-            <span style={{ fontSize: 11, color: isLight ? "#94a3b8" : "rgba(220,240,245,0.3)" }}>
-              hoặc
-            </span>
-            <div
-              style={{
-                flex: 1,
-                height: 1,
-                background: isLight ? "#e2e8f0" : "rgba(255,255,255,0.08)",
-              }}
-            />
-          </div>
-
-          {/* OAuth buttons */}
-          <div style={{ display: "flex", gap: 10 }}>
-            {[
-              { icon: "🌐", label: "Google" },
-              { icon: "🐙", label: "GitHub" },
-            ].map((b) => (
-              <button
-                key={b.label}
-                style={{
-                  flex: 1,
-                  padding: "9px",
-                  background: isLight ? "#f8fafc" : "rgba(255,255,255,0.04)",
-                  border: `1px solid ${isLight ? "#e2e8f0" : "rgba(255,255,255,0.09)"}`,
-                  borderRadius: 9,
-                  fontSize: 12,
-                  color: isLight ? "#334155" : "rgba(220,240,245,0.65)",
-                  cursor: "pointer",
-                  fontFamily: "Inter,sans-serif",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 6,
-                  fontWeight: 600,
-                  transition: "border-color .15s",
-                }}
-              >
-                <span>{b.icon}</span> {b.label}
-              </button>
-            ))}
-          </div>
         </div>
 
         {/* register link */}
@@ -401,37 +353,6 @@ export default function Login() {
             Đăng ký ngay
           </button>
         </p>
-
-        {/* bottom tags */}
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "center",
-            gap: 16,
-            marginTop: 20,
-          }}
-        >
-          {[
-            ["IoT Hub", CYAN],
-            ["v2.4.1", YELLOW],
-            ["Bảo mật SSL", "#27c93f"],
-          ].map(([l, c]) => (
-            <span
-              key={l}
-              style={{
-                fontSize: 10,
-                color: c as string,
-                opacity: 0.65,
-                background: `${c}11`,
-                border: `1px solid ${c}22`,
-                borderRadius: 4,
-                padding: "2px 7px",
-              }}
-            >
-              {l}
-            </span>
-          ))}
-        </div>
       </div>
     </div>
   )

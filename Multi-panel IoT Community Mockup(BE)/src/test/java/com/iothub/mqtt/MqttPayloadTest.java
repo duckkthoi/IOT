@@ -61,9 +61,9 @@ class MqttPayloadTest {
 
         DeviceResponseMessage err = mapper.readValue("""
                 {"action_id":12,"device_code":"LED-09","status":"error",
-                 "message":"device_code phai la LED-01, LED-02 hoac LED-03","timestamp":null}""", DeviceResponseMessage.class);
+                 "message":"device_code phai la LED-01, LED-02, LED-03 hoac LED-04","timestamp":null}""", DeviceResponseMessage.class);
         assertFalse(err.isSuccess());
         assertNull(err.currentState());
-        assertEquals("device_code phai la LED-01, LED-02 hoac LED-03", err.message());
+        assertEquals("device_code phai la LED-01, LED-02, LED-03 hoac LED-04", err.message());
     }
 }

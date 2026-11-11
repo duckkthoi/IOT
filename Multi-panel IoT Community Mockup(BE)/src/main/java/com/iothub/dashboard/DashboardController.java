@@ -1,5 +1,13 @@
 package com.iothub.dashboard;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import com.iothub.config.OpenApiConfig;
+
 import com.iothub.common.TimeFormat;
 import com.iothub.config.AppProperties;
 import com.iothub.mqtt.MqttGateway;
@@ -19,11 +27,12 @@ import java.util.Map;
  * So lieu tong quan cho trang "Thong tin ca nhan" (SRS 4.1.5): so thiet bi ket noi, so ban ghi trong ngay,
  * so canh bao, ti le uptime. Kem /api/health cong khai de kiem tra trang thai backend.
  */
+@Tag(name = OpenApiConfig.TAG_SYSTEM)
 @RestController
 public class DashboardController {
 
-    /** Chu ky gui cua firmware (SENSOR_INTERVAL_MS = 5000). */
-    private static final long SENSOR_INTERVAL_SECONDS = 5;
+    /** Chu ky gui cua firmware (SENSOR_INTERVAL_MS = 2000). Doi firmware thi doi ca so nay. */
+    private static final long SENSOR_INTERVAL_SECONDS = 2;
 
     private final JdbcTemplate jdbc;
     private final MqttGateway mqtt;
@@ -37,6 +46,9 @@ public class DashboardController {
         this.props = props;
     }
 
+    @Operation(summary = "Thống kê tổng quan trong ngày", description = "Số thiết bị, bản ghi và cảnh báo từ 00:00 (giờ Việt Nam), số lệnh, uptime, trạng thái MQTT.")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(mediaType = "application/json",
+            examples = @ExampleObject(value = "{\"success\":true,\"data\":{\"devices_total\":3,\"devices_active\":3,\"devices_on\":0,\"device_online\":true,\"records_today\":2163,\"warnings_today\":5,\"actions_today\":19,\"records_total\":2241,\"uptime_percent\":6.9,\"last_data_at\":\"2026-11-11T07:25:54Z\",\"mqtt_connected\":true,\"simulator\":false}}")))
     @GetMapping("/api/dashboard/stats")
     public Map<String, Object> stats() {
         Instant now = Instant.now();
@@ -61,7 +73,7 @@ public class DashboardController {
         Instant lastDataAt = TimeFormat.toInstant(last);
         boolean deviceOnline = lastDataAt != null && lastDataAt.isAfter(now.minus(props.sensor().offlineAfter()));
 
-        // Uptime hom nay = so lan nhan du lieu / so lan ky vong (moi 5 giay) ke tu 00:00
+        // Uptime hom nay = so lan nhan du lieu / so lan ky vong (moi 2 giay) ke tu 00:00
         long elapsed = Math.max(1, Duration.between(startOfDay, now).toSeconds());
         long expected = Math.max(1, elapsed / SENSOR_INTERVAL_SECONDS);
         long samples = ((Number) today.get("samples")).longValue();
@@ -83,6 +95,8 @@ public class DashboardController {
         return Map.of("success", true, "data", data);
     }
 
+    @Operation(summary = "Kiểm tra sức khoẻ hệ thống", description = "Trạng thái cơ sở dữ liệu, kết nối MQTT, số client SSE.")
+    @SecurityRequirements
     @GetMapping("/api/health")
     public Map<String, Object> health() {
         Map<String, Object> m = new LinkedHashMap<>();
