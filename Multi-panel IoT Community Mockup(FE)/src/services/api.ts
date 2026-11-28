@@ -60,7 +60,8 @@ export interface DeviceActionRecord {
   source: string
 }
 
-export type SensorKind = 'Temperature' | 'Humidity' | 'Light'
+// 'Wind' chỉ có ở mock frontend (services/mockWindApi.ts), backend không có loại này
+export type SensorKind = 'Temperature' | 'Humidity' | 'Light' | 'Wind'
 
 export interface IndividualSensorReading {
   id: string // "#003"

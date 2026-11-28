@@ -69,6 +69,13 @@ const SENSORS: SensorDef[] = [
   },
 ]
 
+// Lề trái âm để biểu đồ sát mép; nhãn trục Y từ 3 chữ số (vd. lux 100-1000) cần chừa thêm chỗ kẻo bị cắt
+function yAxisLeftMargin(data: ChartPoint[], key: SensorKey) {
+  const max = data.reduce((m, p) => Math.max(m, Math.abs(p[key] ?? 0)), 0)
+  const digits = String(Math.ceil(max + 20)).length
+  return digits >= 4 ? 0 : digits === 3 ? -10 : -18
+}
+
 // Mỗi đèn một màu riêng (đỏ, vàng, xanh dương, xanh lá)
 const LED_COLORS: { light: string; dark: string }[] = [
   { light: '#dc2626', dark: '#ff5c5c' },
@@ -182,7 +189,7 @@ function SensorChartCard({ def, data }: { def: SensorDef; data: ChartPoint[] }) 
           </div>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart key={`chart-${def.key}-${theme}`} data={data} margin={{ top: 6, right: 8, bottom: 0, left: -18 }}>
+            <AreaChart key={`chart-${def.key}-${theme}`} data={data} margin={{ top: 6, right: 8, bottom: 0, left: yAxisLeftMargin(data, def.key) }}>
               <defs>
                 <linearGradient id={`grad-${def.key}`} x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor={color} stopOpacity={0.25} />

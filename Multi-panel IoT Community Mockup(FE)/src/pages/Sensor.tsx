@@ -7,6 +7,7 @@ import {
   IndividualSensorReading,
   PaginatedResult,
 } from '../services/api'
+import { fetchWindReadings, exportWindReadingsCsv } from '../services/mockWindApi'
 import { useAppContext } from '../context/AppContext'
 
 type TypeFilter = NonNullable<IndividualReadingQueryParams['type']>
@@ -36,6 +37,12 @@ const TYPE_META: Record<
     icon: '💧',
     light: { bg: '#ede9fe', fg: '#7c3aed' },
     dark: { bg: 'rgba(124,58,237,0.18)', fg: '#a78bfa' },
+  },
+  Wind: {
+    label: 'Wind',
+    icon: '🌬️',
+    light: { bg: '#d1fae5', fg: '#059669' },
+    dark: { bg: 'rgba(5,150,105,0.18)', fg: '#34d399' },
   },
 }
 
@@ -69,11 +76,17 @@ export default function Sensor() {
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState(false)
 
+  // Loại "Tốc độ gió" lấy từ mock frontend; các loại còn lại gọi backend
+  const isWind = typeFilter === 'Wind'
+
   // GET /api/sensors/readings mỗi khi đổi trang / bộ lọc đã áp dụng
   useEffect(() => {
     let cancelled = false
     setLoading(true)
-    fetchSensorReadings({ page, limit, search, type: typeFilter, sort: sortOption })
+    const load = isWind
+      ? fetchWindReadings({ page, limit, search, sort: sortOption })
+      : fetchSensorReadings({ page, limit, search, type: typeFilter, sort: sortOption })
+    load
       .then((r) => {
         if (cancelled) return
         setResult(r)
@@ -84,12 +97,13 @@ export default function Sensor() {
     return () => {
       cancelled = true
     }
-  }, [page, limit, search, typeFilter, sortOption])
+  }, [page, limit, search, typeFilter, sortOption, isWind])
 
   async function handleExport() {
     setExporting(true)
     try {
-      await exportSensorReadingsCsv({ search, type: typeFilter, sort: sortOption })
+      if (isWind) await exportWindReadingsCsv({ search, sort: sortOption })
+      else await exportSensorReadingsCsv({ search, type: typeFilter, sort: sortOption })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Xuất CSV thất bại')
     } finally {
@@ -292,6 +306,7 @@ export default function Sensor() {
                 <option value="Temperature">🌡️ Nhiệt độ</option>
                 <option value="Light">☀️ Ánh sáng</option>
                 <option value="Humidity">💧 Độ ẩm</option>
+                <option value="Wind">🌬️ Tốc độ gió</option>
                 <option value="Time">🕒 Thời gian</option>
               </select>
             </div>
